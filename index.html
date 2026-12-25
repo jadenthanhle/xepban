@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Xếp bàn tiệc</title>
+<meta name="claude:search" content="Ứng dụng xếp bàn tiệc: chọn số hàng, cột và số ghế, dán danh sách khách, xếp ngẫu nhiên, đổi chỗ và xuất PDF.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{--bg:#f3f5f4;--card:#fff;--ink:#1d2b28;--mute:#66736f;--line:#c9d2cf;--cloth:#8e2438;--on:#fff;--seat:#fff;--full:#f7e3b0;--fullink:#2b2206;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14201d;--card:#1d2c28;--ink:#eaf0ee;--mute:#9db0aa;--line:#3a4d47;--seat:#24352f;--full:#e9cd85;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#14201d;--card:#1d2c28;--ink:#eaf0ee;--mute:#9db0aa;--line:#3a4d47;--seat:#24352f;--full:#e9cd85;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,"Segoe UI",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+h1{font:700 22px Georgia,serif;margin:0}
+.g{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,button,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+input{width:64px}
+button{cursor:pointer}
+button.main{background:var(--cloth);border-color:var(--cloth);color:var(--on)}
+#msg{padding:10px 16px;color:var(--mute)}
+#wait{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px}
+#hall{overflow:auto;padding:16px}
+#grid{display:grid;gap:36px 30px;width:max-content;margin:auto}
+.tb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+.row{display:flex;gap:5px;justify-content:center;align-items:center}
+.seat{width:82px;height:44px;padding:2px 4px;font-size:12px;line-height:1.2;overflow:hidden;background:var(--seat);border:1.5px dashed var(--line);border-radius:14px}
+.seat.f{background:var(--full);color:var(--fullink);border:1.5px solid #b8933f;font-weight:600}
+.seat.sel,#wait .sel{outline:3px solid var(--cloth);outline-offset:1px}
+.top{display:flex;gap:5px;align-items:center}
+.desk{min-height:84px;background:var(--cloth);color:var(--on);border:0;border-radius:10px;box-shadow:inset 0 0 0 5px var(--cloth),inset 0 0 0 6px #e9cd85;font:700 20px Georgia,serif}
+.desk small{display:block;font:12px system-ui,sans-serif}
+dialog{width:min(440px,92vw);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px}
+textarea{width:100%;height:280px}
+#stage{margin:0 auto 28px;width:min(420px,80%);min-width:220px;padding:16px;text-align:center;font:700 20px Georgia,serif;background:var(--full);color:var(--fullink);border-bottom:8px solid var(--cloth);border-radius:6px 6px 50% 50%/6px 6px 28px 28px}
+.tb.off{opacity:.45}
+#tables{max-height:55vh;overflow:auto;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+#tables input{width:auto}
+</style></head><body>
+<header>
+<h1>Xếp bàn tiệc</h1>
+<div class="g">
+<label>Hàng ngang <input id="rows" type="number" min="1" max="20"></label>
+<label>Hàng dọc <input id="cols" type="number" min="1" max="12"></label>
+<label>Ghế mỗi bàn <input id="def" type="number" min="1" max="20"></label>
+</div>
+<div class="g">
+<button id="bList">Danh sách</button><button id="bTables">Danh sách bàn</button><button id="bSort" class="main">Xếp</button><button id="bPdf">Xuất PDF</button>
+</div>
+</header>
+<div id="msg" role="status"></div>
+<div id="wait"></div>
+<div id="hall"><div id="stage">Sân khấu</div><div id="grid"></div></div>
+<dialog id="dList"><p>Dán danh sách khách, mỗi người một dòng.</p>
+<textarea id="names" placeholder="Nguyễn Văn An&#10;Trần Thị Bình"></textarea>
+<div class="g"><button id="bSave" class="main">Lưu danh sách</button><button id="bClose">Đóng</button></div></dialog>
+<dialog id="dTables"><p>Tích vào bàn cần để trống (không xếp khách).</p><div id="tables"></div>
+<div class="g"><button id="bDone" class="main">Xong</button></div></dialog>
+<dialog id="dSeat"><p id="seatQ"></p><input id="seatN" type="number" min="1" max="20">
+<div class="g" style="margin-top:12px"><button id="bSeat" class="main">Lưu số ghế</button><button id="bCancel">Đóng</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id);
+let S={rows:2,cols:2,def:10,caps:{},t:[],wait:[],list:"",off:{}},sel=null,editing=0;
+try{Object.assign(S,JSON.parse(localStorage.getItem("xbt")||"{}"))}catch(e){}
+const count=()=>S.rows*S.cols, cap=i=>S.caps[i]||S.def;
+const say=m=>$("msg").textContent=m;
+const guests=()=>S.list.split("\n").map(s=>s.replace(/^\s*\d+[.)\-\s]+/,"").trim()).filter(Boolean);
+function fit(){
+  for(let i=0;i<Math.max(count(),S.t.length);i++){
+    const a=S.t[i]||[], n=i<count()?cap(i):0;
+    const extra=a.splice(n).filter(Boolean);
+    while(a.length<n)a.push(null);
+    for(const name of extra){const e=a.indexOf(null);e<0?S.wait.push(name):a[e]=name}
+    S.t[i]=a;
+  }
+  S.t.length=count();
+}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+const same=(a,b)=>a&&b&&a.t===b.t&&a.s===b.s;
+const get=p=>p.t<0?S.wait[p.s]:S.t[p.t][p.s];
+function seat(t,s){
+  const name=S.t[t][s], b=el("button","seat"+(name?" f":"")+(same(sel,{t,s})?" sel":""),name||"Trống");
+  b.title=name||"Ghế trống";b.disabled=!!S.off[t];b.onclick=()=>pick({t,s});return b;
+}
+function pick(p){
+  if(!sel){ if(!get(p))return; sel=p; say("Đang chọn "+get(p)+". Bấm vào bàn muốn chuyển tới, hoặc bấm một ghế để đổi chỗ."); return draw(false) }
+  if(same(sel,p)){sel=null;say("Đã bỏ chọn.");return draw(false)}
+  if(p.t<0){sel=p;return draw(false)}
+  const a=get(sel), b=S.t[p.t][p.s];
+  S.t[p.t][p.s]=a;
+  if(sel.t>=0)S.t[sel.t][sel.s]=b; else b?S.wait[sel.s]=b:S.wait.splice(sel.s,1);
+  say(b?"Đã đổi chỗ "+a+" và "+b+".":"Đã chuyển "+a+" sang bàn "+(p.t+1)+".");
+  sel=null;draw();
+}
+function desk(i){
+  if(S.off[i])return say("Bàn "+(i+1)+" đang để trống. Bỏ tích trong Danh sách bàn để dùng lại.");
+  if(!sel){editing=i;$("seatQ").textContent="Số ghế của bàn "+(i+1);$("seatN").value=cap(i);return $("dSeat").showModal()}
+  if(sel.t===i)return say("Người này đang ngồi bàn "+(i+1)+".");
+  const s=S.t[i].indexOf(null);
+  if(s<0)return say("Bàn "+(i+1)+" đã đầy. Bấm vào một người ở bàn đó để đổi chỗ cho nhau.");
+  pick({t:i,s});
+}
+function draw(save=true){
+  $("rows").value=S.rows;$("cols").value=S.cols;$("def").value=S.def;
+  const g=$("grid");g.replaceChildren();g.style.gridTemplateColumns=`repeat(${S.cols},auto)`;
+  S.t.forEach((a,i)=>{
+    const n=a.length, ends=n>=6?2:0, top=Math.ceil((n-ends)/2);
+    const box=el("div","tb"+(S.off[i]?" off":"")), r1=el("div","row"), mid=el("div","row"), r2=el("div","row");
+    for(let s=0;s<top;s++)r1.append(seat(i,s));
+    for(let s=top;s<n-ends;s++)r2.append(seat(i,s));
+    const d=el("button","desk","Bàn "+(i+1));
+    d.append(el("small","",S.off[i]?"Để trống":a.filter(Boolean).length+"/"+n+" người"));
+    d.style.width=Math.max(110,top*87-5)+"px";d.onclick=()=>desk(i);
+    if(ends)mid.append(seat(i,n-2));
+    mid.append(d);
+    if(ends)mid.append(seat(i,n-1));
+    box.append(r1,mid,r2);g.append(box);
+  });
+  const w=$("wait");w.replaceChildren();
+  if(S.wait.length)w.append(el("b","","Chưa có chỗ ("+S.wait.length+"):"));
+  S.wait.forEach((name,s)=>{const b=el("button",same(sel,{t:-1,s})?"sel":"",name);b.onclick=()=>pick({t:-1,s});w.append(b)});
+  if(save)try{localStorage.setItem("xbt",JSON.stringify(S))}catch(e){}
+}
+for(const [id,max] of [["rows",20],["cols",12],["def",20]])$(id).onchange=e=>{
+  S[id]=Math.min(max,Math.max(1,parseInt(e.target.value)||1));
+  if(id==="def")S.caps={};
+  sel=null;fit();draw();
+};
+$("bList").onclick=()=>{$("names").value=S.list;$("dList").showModal()};
+$("bClose").onclick=()=>$("dList").close();
+$("bCancel").onclick=()=>$("dSeat").close();
+$("bSave").onclick=()=>{S.list=$("names").value;$("dList").close();say("Đã lưu "+guests().length+" khách. Bấm Xếp để chia bàn.");draw()};
+$("bSeat").onclick=()=>{S.caps[editing]=Math.min(20,Math.max(1,parseInt($("seatN").value)||S.def));$("dSeat").close();fit();draw()};
+$("bSort").onclick=()=>{
+  const q=guests();
+  if(!q.length){say("Chưa có khách. Dán danh sách trước.");return $("bList").click()}
+  for(let i=q.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[q[i],q[j]]=[q[j],q[i]]}
+  S.t=S.t.map((a,i)=>a.map(()=>S.off[i]?null:q.shift()||null));S.wait=q;sel=null;
+  say(q.length?"Thiếu chỗ cho "+q.length+" người. Hãy thêm bàn hoặc ghế.":"Đã xếp xong. Bấm vào tên để đổi chỗ.");
+  draw();
+};
+function makePdf(){
+  const W=1240,H=1754,M=60,cw=545,lh=34,pages=[];let c,x,y,col;
+  const page=()=>{c=el("canvas");c.width=W;c.height=H;x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,W,H);
+    x.fillStyle="#000";x.font="bold 40px Arial";x.fillText("Danh sách bàn tiệc",M,90);pages.push(c);col=0;y=[130,130]};
+  const block=(title,names)=>{
+    let rest=names.slice(), part=0;
+    do{
+      const need=64+Math.min(rest.length||1,20)*lh;
+      if(y[col]+need>H-M){col===0&&y[1]+need<=H-M?col=1:page()}
+      const X=M+col*(cw+30), chunk=rest.splice(0,Math.floor((H-M-y[col]-64)/lh));
+      x.fillStyle="#8e2438";x.fillRect(X,y[col],cw,46);
+      x.fillStyle="#fff";x.font="bold 26px Arial";x.fillText(title+(part?" (tiếp)":""),X+14,y[col]+32);
+      x.fillStyle="#000";x.font="24px Arial";
+      chunk.forEach((n,k)=>x.fillText((part+k+1)+". "+n,X+14,y[col]+78+k*lh,cw-28));
+      part+=chunk.length;y[col]+=72+Math.max(chunk.length,1)*lh;
+      col=y[1]<y[0]?1:0;
+    }while(rest.length);
+  };
+  page();
+  S.t.forEach((a,i)=>{const n=a.filter(Boolean);block("Bàn "+(i+1)+(S.off[i]?" (để trống)":" ("+n.length+" người)"),n)});
+  if(S.wait.length)block("Chưa có chỗ",S.wait);
+  const pdf=new jspdf.jsPDF({unit:"pt",format:"a4"});
+  pages.forEach((p,i)=>{if(i)pdf.addPage();pdf.addImage(p.toDataURL("image/jpeg",.92),"JPEG",0,0,595.28,841.89)});
+  return pdf.output("blob");
+}
+$("bPdf").onclick=async()=>{
+  if(!S.t.some(a=>a.some(Boolean)))return say("Chưa có ai được xếp bàn. Bấm Xếp trước.");
+  if(!window.jspdf)return say("Chưa tải được thư viện PDF. Hãy tải lại trang.");
+  say("Đang tạo PDF…");
+  try{
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(makePdf());
+    link.download="danh-sach-ban-tiec.pdf";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+    say("Đã xuất file PDF.");
+  }catch(e){say("Chưa lưu được file PDF. Bấm Xuất PDF để thử lại.")}
+};
+$("bTables").onclick=()=>{
+  $("tables").replaceChildren(...S.t.map((a,i)=>{
+    const l=el("label"), c=el("input");c.type="checkbox";c.checked=!!S.off[i];
+    c.onchange=()=>{
+      if(c.checked){S.off[i]=true;S.wait.push(...a.filter(Boolean));a.fill(null)}else delete S.off[i];
+      sel=null;draw();
+      say(S.wait.length?"Có "+S.wait.length+" người chưa có chỗ. Bấm Xếp lại hoặc chuyển từng người.":"Đã cập nhật danh sách bàn.");
+    };
+    l.append(c," Bàn "+(i+1));return l;
+  }));
+  $("dTables").showModal();
+};
+$("bDone").onclick=()=>$("dTables").close();
+fit();draw();
+say("Chọn số bàn và số ghế, dán Danh sách rồi bấm Xếp. Bấm vào mặt bàn để chỉnh ghế riêng cho bàn đó.");
+</script></body></html>

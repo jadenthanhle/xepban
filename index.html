@@ -38,6 +38,10 @@ textarea{width:100%;height:280px}
 #tables input{width:auto}
 .tb{position:relative}
 .del{position:absolute;top:0;right:0;width:26px;height:26px;padding:0;border-radius:50%;font-size:17px;line-height:1}
+#hall{padding-bottom:80px}
+#zoom{position:fixed;right:16px;bottom:0;margin-bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;gap:6px;align-items:center;z-index:5}
+#zoom button{min-width:40px;height:40px;box-shadow:0 2px 8px #0005}
+#zoom [hidden]{display:none}
 </style></head><body>
 <header>
 <h1>Xếp bàn tiệc</h1>
@@ -60,6 +64,9 @@ textarea{width:100%;height:280px}
 <div class="g"><button id="bDone" class="main">Xong</button><button id="bRestore">Khôi phục bàn đã xoá</button></div></dialog>
 <dialog id="dAdmin"><p>Nhập mật khẩu admin</p><input id="pass" type="password" style="width:100%"><p id="passErr" role="alert"></p>
 <div class="g"><button id="bLogin" class="main">Mở khoá</button><button id="bNo">Đóng</button></div></dialog>
+<div id="zoom">
+<button id="zOut" title="Thu nhỏ" aria-label="Thu nhỏ" hidden>−</button><button id="zReset" title="Về 100%" hidden>100%</button><button id="zIn" title="Phóng to" aria-label="Phóng to" hidden>+</button>
+<button id="zOpen" title="Thu phóng" aria-label="Thu phóng hội trường">🔍</button></div>
 <dialog id="dSeat"><p id="seatQ"></p><input id="seatN" type="number" min="1" max="20">
 <div class="g" style="margin-top:12px"><button id="bSeat" class="main">Lưu số ghế</button><button id="bCancel">Đóng</button></div></dialog>
 <script>
@@ -235,6 +242,16 @@ $("bTheme").onclick=()=>{
   root.dataset.theme=isDark()?"light":"dark";label();
   try{localStorage.setItem("xbt-theme",root.dataset.theme)}catch(e){}
 };
+let zoom=100;
+function setZoom(z){
+  zoom=Math.min(200,Math.max(30,z));
+  $("stage").style.zoom=$("grid").style.zoom=zoom/100;
+  $("zReset").textContent=zoom+"%";
+}
+$("zOpen").onclick=()=>{for(const id of ["zOut","zReset","zIn"])$(id).hidden=!$(id).hidden};
+$("zOut").onclick=()=>setZoom(zoom-10);
+$("zIn").onclick=()=>setZoom(zoom+10);
+$("zReset").onclick=()=>setZoom(100);
 lock();label();draw(false);
 say("Bấm Đăng nhập admin để chỉnh sửa.");
 </script></body></html>

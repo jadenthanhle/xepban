@@ -51,6 +51,12 @@ textarea{width:100%;height:280px}
 #free button{text-align:left}
 #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:0;margin-bottom:calc(68px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;align-items:center;padding:8px 12px;width:max-content;max-width:94vw;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 16px #0006;z-index:6}
 #bar[hidden]{display:none}
+#count{height:40px;display:flex;align-items:center;padding:0 12px;white-space:nowrap;font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:6px;box-shadow:0 2px 8px #0005}
+.seat.f.lead{height:auto;min-height:44px;background:#1f6f8b;border:2px solid #8fd8ee;color:#fff}
+.seat small{display:block;font-size:10px;white-space:nowrap}
+#bar label{display:flex;gap:4px;align-items:center;white-space:nowrap}
+#bar input{width:auto}
+#bar{flex-wrap:wrap;justify-content:center}
 </style></head><body>
 <header>
 <h1>Xếp bàn tiệc</h1>
@@ -81,19 +87,23 @@ textarea{width:100%;height:280px}
 <div class="g"><button id="bLogin" class="main">Mở khoá</button><button id="bNo">Đóng</button></div></dialog>
 <div id="zoom">
 <button id="zOut" title="Thu nhỏ" aria-label="Thu nhỏ" hidden>−</button><button id="zReset" title="Về 100%" hidden>100%</button><button id="zIn" title="Phóng to" aria-label="Phóng to" hidden>+</button>
+<span id="count"></span>
 <button id="zOpen" title="Thu phóng" aria-label="Thu phóng hội trường"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" style="display:block;margin:auto"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button></div>
-<div id="bar" hidden><b id="barName"></b><button id="bRemove" class="main">Bỏ khỏi bàn</button><button id="bUnsel">Huỷ</button></div>
+<div id="bar" hidden><b id="barName"></b><label><input type="checkbox" id="lead"> Trưởng bàn</label><button id="bRemove" class="main">Bỏ khỏi bàn</button><button id="bUnsel">Huỷ</button></div>
 <dialog id="dSeat"><p id="seatQ"></p><input id="seatN" type="number" min="1" max="20">
 <div class="g" style="margin-top:12px"><button id="bSeat" class="main">Lưu số ghế</button><button id="bCancel">Đóng</button></div></dialog>
 <script>
 const $=id=>document.getElementById(id);
-let S={rows:2,cols:2,def:10,caps:{},t:[],wait:[],list:"",vip:"",off:{},del:{}},sel=null,editing=0,admin=false,pass="",ready=false,timer;
+let S={rows:2,cols:2,def:10,caps:{},t:[],wait:[],list:"",vip:"",off:{},del:{},lead:{}},sel=null,editing=0,admin=false,pass="",ready=false,timer;
 try{Object.assign(S,JSON.parse(localStorage.getItem("xbt")||"{}"))}catch(e){}
 const count=()=>S.rows*S.cols, cap=i=>S.caps[i]||S.def;
 const num=i=>i+1-Object.keys(S.del).filter(k=>+k<i).length;
 const say=m=>$("msg").textContent=m;
 const parse=t=>t.split("\n").map(s=>s.replace(/^\s*\d+[.)\-\s]+/,"").trim()).filter(Boolean);
 const guests=()=>parse(S.list), vips=()=>[...new Set(parse(S.vip))];
+// đếm theo tên để hai người trùng tên vẫn là hai người
+const tally=list=>{const m=new Map();list.forEach(n=>{if(n)m.set(n,(m.get(n)||0)+1)});return m};
+const take=(m,n)=>m.get(n)>0&&(m.set(n,m.get(n)-1),true);
 function fit(){
   for(let i=0;i<Math.max(count(),S.t.length);i++){
     const a=S.t[i]||[], n=i<count()?cap(i):0;
@@ -109,7 +119,8 @@ const same=(a,b)=>a&&b&&a.t===b.t&&a.s===b.s;
 const get=p=>p.t<0?S.wait[p.s]:S.t[p.t][p.s];
 function seat(t,s){
   const name=S.t[t][s], b=el("button","seat"+(name?" f":"")+(same(sel,{t,s})?" sel":""),name||"Trống");
-  b.title=name||"Ghế trống";b.onclick=()=>S.off[t]&&(!name||(sel&&!same(sel,{t,s})))?desk(t):pick({t,s});return b;
+  b.title=name||"Ghế trống";
+  if(name&&S.lead[t]===name&&S.t[t].indexOf(name)===s){b.classList.add("lead");b.append(el("small","","★ Trưởng bàn"));b.title=name+" (Trưởng bàn)"}b.onclick=()=>S.off[t]&&(!name||(sel&&!same(sel,{t,s})))?desk(t):pick({t,s});return b;
 }
 function pick(p){
   if(!admin)return say(LOCKED);
@@ -133,6 +144,7 @@ function desk(i){
 }
 function draw(save=true){
   $("rows").value=S.rows;$("cols").value=S.cols;$("def").value=S.def;
+  for(const i in S.lead)if(!S.t[i]||!S.t[i].includes(S.lead[i]))delete S.lead[i];
   const g=$("grid");g.replaceChildren();g.style.gridTemplateColumns=`repeat(${S.cols},auto)`;
   S.t.forEach((a,i)=>{
     if(S.del[i])return;
@@ -157,7 +169,9 @@ function draw(save=true){
     }g.append(box);
   });
   $("bar").hidden=!(admin&&sel&&sel.t>=0);
-  if(!$("bar").hidden)$("barName").textContent=get(sel);
+  if(!$("bar").hidden){$("barName").textContent=get(sel);$("lead").checked=S.lead[sel.t]===get(sel)}
+  const total=guests().length+vips().length;
+  $("count").textContent="Đã xếp "+(total-unseated().length)+"/"+total;
   const w=$("wait");w.replaceChildren();
   if(S.wait.length)w.append(el("b","","Chưa có chỗ ("+S.wait.length+"):"));
   S.wait.forEach((name,s)=>{const b=el("button",same(sel,{t:-1,s})?"sel":"",name);b.onclick=()=>pick({t:-1,s});w.append(b)});
@@ -176,17 +190,18 @@ $("bClose").onclick=()=>$("dList").close();
 $("bCancel").onclick=()=>$("dSeat").close();
 $("bSave").onclick=()=>{
   const old=vips();S.list=$("names").value;S.vip=$("vips").value;
-  const ok=new Set(vips());
-  S.t.forEach(a=>a.forEach((n,k)=>{if(n&&old.includes(n)&&!ok.has(n))a[k]=null}));
-  $("dList").close();say("Đã lưu "+guests().length+" nhân viên, "+ok.size+" khách mời.");draw();
+  const ok=tally(vips()), was=tally(old);
+  S.t.forEach(a=>a.forEach((n,k)=>{if(n&&was.has(n)&&!take(ok,n))a[k]=null}));
+  $("dList").close();say("Đã lưu "+guests().length+" nhân viên, "+vips().length+" khách mời.");draw();
 };
 const plain=t=>t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase();
 function find(){
   const q=plain($("find").value.trim());
   const all=[["names","Nhân viên"],["vips","Khách mời"]].flatMap(([id,kind])=>parse($(id).value).map(n=>[n,kind]));
+  const seats=new Map();S.t.forEach((a,t)=>a.forEach(n=>{if(n)seats.set(n,[...(seats.get(n)||[]),t])}));
   const hits=q?all.filter(([n])=>plain(n).includes(q)):[];
   $("found").replaceChildren(...hits.map(([n,kind])=>{
-    const t=S.t.findIndex(a=>a.includes(n));
+    const at=seats.get(n), t=at&&at.length?at.shift():-1;
     return el("div","",n+": "+(t<0?"chưa xếp bàn":"bàn "+num(t)));
   }));
   if(q&&!hits.length)$("found").append(el("div","","Không tìm thấy."));
@@ -221,20 +236,27 @@ $("bRemove").onclick=()=>{
   const n=get(sel);say("Đã bỏ "+n+" khỏi bàn "+num(sel.t)+".");
   S.t[sel.t][sel.s]=null;sel=null;draw();
 };
+$("lead").onchange=()=>{
+  if(!admin||!sel||sel.t<0)return;
+  const n=get(sel), t=sel.t;
+  if($("lead").checked)S.lead[t]=n;else delete S.lead[t];
+  say($("lead").checked?n+" là trưởng bàn "+num(t)+".":"Đã bỏ trưởng bàn "+num(t)+".");
+  sel=null;draw();
+};
 $("bUnsel").onclick=()=>{sel=null;say("Đã bỏ chọn.");draw(false)};
 $("bFreeNo").onclick=()=>$("dFree").close();
 function openPick(i){
   editing=i;
-  const a=S.t[i], boxes=[];
+  const a=S.t[i], boxes=[], here=tally(a), other=tally(S.t.filter((_,k)=>k!==i).flat());
   const update=()=>{
     const n=boxes.filter(c=>c.checked).length;
     boxes.forEach(c=>c.disabled=!!c.taken||(!c.checked&&n>=a.length));
     $("pickQ").textContent="Bàn "+num(i)+": đã chọn "+n+"/"+a.length+(vips().length?"":". Chưa có khách mời, hãy dán trong Danh sách.");
   };
   $("picks").replaceChildren(...vips().map(name=>{
-    const l=el("label"), c=el("input");c.type="checkbox";c.value=name;c.checked=a.includes(name);
-    const at=S.t.findIndex((t,k)=>k!==i&&t.includes(name));
-    c.taken=at>=0;c.onchange=update;boxes.push(c);
+    const l=el("label"), c=el("input");c.type="checkbox";c.value=name;c.checked=take(here,name);
+    c.taken=!c.checked&&take(other,name);
+    const at=c.taken?S.t.findIndex((t,k)=>k!==i&&t.includes(name)):-1;c.onchange=update;boxes.push(c);
     l.append(c," "+name+(c.taken?" (đã ở bàn "+num(at)+")":""));return l;
   }));
   $("bOk").onclick=()=>{
@@ -251,8 +273,9 @@ $("bSort").onclick=()=>{
   const q=guests();
   if(!q.length){say("Chưa có nhân viên. Dán danh sách trước.");return $("bList").click()}
   for(let i=q.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[q[i],q[j]]=[q[j],q[i]]}
-  const vip=new Set(vips());
-  S.t=S.t.map((a,i)=>S.off[i]?a:a.map(v=>vip.has(v)?v:S.del[i]?null:q.shift()||null));S.wait=q;sel=null;
+  const keep=tally(vips());
+  S.t.forEach((a,i)=>{if(S.off[i])a.forEach(v=>take(keep,v))});
+  S.t=S.t.map((a,i)=>S.off[i]?a:a.map(v=>take(keep,v)?v:S.del[i]?null:q.shift()||null));S.wait=q;sel=null;
   say(q.length?"Thiếu chỗ cho "+q.length+" người. Hãy thêm bàn hoặc ghế.":"Đã xếp xong. Bấm vào tên để đổi chỗ.");
   draw();
 };
@@ -275,7 +298,7 @@ function makePdf(){
     }while(rest.length);
   };
   page();
-  S.t.forEach((a,i)=>{const n=a.filter(Boolean);if(!S.del[i])block("Bàn "+num(i)+" ("+n.length+" người)",n)});
+  S.t.forEach((a,i)=>{const n=a.filter(Boolean), k=n.indexOf(S.lead[i]);if(k>=0){n.splice(k,1);n.unshift(S.lead[i]+" ★ Trưởng bàn")}if(!S.del[i])block("Bàn "+num(i)+" ("+n.length+" người)",n)});
   if(S.wait.length)block("Chưa có chỗ",S.wait);
   const pdf=new jspdf.jsPDF({unit:"pt",format:"a4"});
   pages.forEach((p,i)=>{if(i)pdf.addPage();pdf.addImage(p.toDataURL("image/jpeg",.92),"JPEG",0,0,595.28,841.89)});
@@ -299,8 +322,8 @@ $("bTables").onclick=()=>{
     const l=el("label"), c=el("input");c.type="checkbox";c.checked=!!S.off[i];
     c.onchange=()=>{
       if(c.checked)S.off[i]=true;else delete S.off[i];
-      const vip=new Set(vips());
-      a.forEach((v,k)=>{if(v&&!vip.has(v)){S.wait.push(v);a[k]=null}});
+      const vip=tally(vips());
+      a.forEach((v,k)=>{if(v&&!take(vip,v)){S.wait.push(v);a[k]=null}});
       sel=null;draw();
       say(S.wait.length?"Có "+S.wait.length+" người chưa có chỗ. Bấm Xếp lại hoặc chuyển từng người.":"Đã cập nhật danh sách bàn.");
     };

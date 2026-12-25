@@ -13,6 +13,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,"Segoe U
 header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line)}
 h1{font:700 22px Georgia,serif;margin:0}
 .g{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input:disabled,header button:disabled{opacity:.45;cursor:not-allowed}
 input,button,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
 input{width:64px}
 button{cursor:pointer}
@@ -44,7 +45,7 @@ textarea{width:100%;height:280px}
 <label>Ghế mỗi bàn <input id="def" type="number" min="1" max="20"></label>
 </div>
 <div class="g">
-<button id="bList">Danh sách</button><button id="bTables">Danh sách bàn</button><button id="bSort" class="main">Xếp</button><button id="bPdf">Xuất PDF</button>
+<button id="bTheme"></button><button id="bAdmin"></button><button id="bList">Danh sách</button><button id="bTables">Danh sách bàn</button><button id="bSort" class="main">Xếp</button><button id="bPdf">Xuất PDF</button>
 </div>
 </header>
 <div id="msg" role="status"></div>
@@ -55,6 +56,8 @@ textarea{width:100%;height:280px}
 <div class="g"><button id="bSave" class="main">Lưu danh sách</button><button id="bClose">Đóng</button></div></dialog>
 <dialog id="dTables"><p>Tích vào bàn cần để trống (không xếp khách).</p><div id="tables"></div>
 <div class="g"><button id="bDone" class="main">Xong</button></div></dialog>
+<dialog id="dAdmin"><p>Nhập mật khẩu admin</p><input id="pass" type="password" style="width:100%"><p id="passErr" role="alert"></p>
+<div class="g"><button id="bLogin" class="main">Mở khoá</button><button id="bNo">Đóng</button></div></dialog>
 <dialog id="dSeat"><p id="seatQ"></p><input id="seatN" type="number" min="1" max="20">
 <div class="g" style="margin-top:12px"><button id="bSeat" class="main">Lưu số ghế</button><button id="bCancel">Đóng</button></div></dialog>
 <script>
@@ -82,6 +85,7 @@ function seat(t,s){
   b.title=name||"Ghế trống";b.disabled=!!S.off[t];b.onclick=()=>pick({t,s});return b;
 }
 function pick(p){
+  if(!admin)return say(LOCKED);
   if(!sel){ if(!get(p))return; sel=p; say("Đang chọn "+get(p)+". Bấm vào bàn muốn chuyển tới, hoặc bấm một ghế để đổi chỗ."); return draw(false) }
   if(same(sel,p)){sel=null;say("Đã bỏ chọn.");return draw(false)}
   if(p.t<0){sel=p;return draw(false)}
@@ -92,6 +96,7 @@ function pick(p){
   sel=null;draw();
 }
 function desk(i){
+  if(!admin)return say(LOCKED);
   if(S.off[i])return say("Bàn "+(i+1)+" đang để trống. Bỏ tích trong Danh sách bàn để dùng lại.");
   if(!sel){editing=i;$("seatQ").textContent="Số ghế của bàn "+(i+1);$("seatN").value=cap(i);return $("dSeat").showModal()}
   if(sel.t===i)return say("Người này đang ngồi bàn "+(i+1)+".");
@@ -191,4 +196,32 @@ $("bTables").onclick=()=>{
 $("bDone").onclick=()=>$("dTables").close();
 fit();draw();
 say("Chọn số bàn và số ghế, dán Danh sách rồi bấm Xếp. Bấm vào mặt bàn để chỉnh ghế riêng cho bàn đó.");
+let admin=false;
+const LOCKED="Cần quyền admin để chỉnh sửa. Bấm Đăng nhập admin.";
+function lock(){
+  for(const id of ["rows","cols","def","bList","bTables","bSort"])$(id).disabled=!admin;
+  $("bAdmin").textContent=admin?"Khoá lại":"Đăng nhập admin";
+}
+$("bAdmin").onclick=()=>{
+  if(admin){admin=false;sel=null;lock();draw(false);return say("Đã khoá phần cài đặt.")}
+  $("pass").value="";$("passErr").textContent="";$("dAdmin").showModal();
+};
+async function login(){
+  const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode($("pass").value));
+  if([...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")!=="edbbe629be528b778209b7bf034bcaed22b3195cf8e281ab35e79b5ae7610f9d")return $("passErr").textContent="Sai mật khẩu.";
+  admin=true;lock();$("dAdmin").close();say("Đã mở quyền admin.");
+}
+$("bLogin").onclick=login;
+$("pass").onkeydown=e=>{if(e.key==="Enter")login()};
+$("bNo").onclick=()=>$("dAdmin").close();
+const root=document.documentElement;
+const isDark=()=>root.dataset.theme?root.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches;
+const label=()=>$("bTheme").textContent=isDark()?"Nền sáng":"Nền tối";
+try{const t=localStorage.getItem("xbt-theme");if(t)root.dataset.theme=t}catch(e){}
+$("bTheme").onclick=()=>{
+  root.dataset.theme=isDark()?"light":"dark";label();
+  try{localStorage.setItem("xbt-theme",root.dataset.theme)}catch(e){}
+};
+lock();label();
+say("Bấm Đăng nhập admin để chỉnh sửa.");
 </script></body></html>

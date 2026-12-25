@@ -46,6 +46,9 @@ textarea{width:100%;height:280px}
 #zoom [hidden]{display:none}
 #find,#pickFind{width:100%}
 #found{max-height:120px;overflow:auto;margin:6px 0}
+#freeFind{width:100%}
+#free{max-height:50vh;overflow:auto;display:grid;gap:6px;margin:10px 0}
+#free button{text-align:left}
 </style></head><body>
 <header>
 <h1>Xếp bàn tiệc</h1>
@@ -70,6 +73,8 @@ textarea{width:100%;height:280px}
 <div class="g"><button id="bOk" class="main">Hoàn thành</button><button id="bCap">Đổi số ghế</button><button id="bPickNo">Đóng</button></div></dialog>
 <dialog id="dTables"><p>Tích vào bàn dành cho khách mời (không xếp ngẫu nhiên). Sau đó bấm vào bàn để chọn khách.</p><div id="tables"></div>
 <div class="g"><button id="bDone" class="main">Xong</button><button id="bRestore">Khôi phục bàn đã xoá</button></div></dialog>
+<dialog id="dFree"><p id="freeQ"></p><input id="freeFind" type="search" placeholder="Tìm người chưa có chỗ" aria-label="Tìm người chưa có chỗ">
+<div id="free"></div><div class="g"><button id="bFreeNo">Đóng</button></div></dialog>
 <dialog id="dAdmin"><p>Nhập mật khẩu admin</p><input id="pass" type="password" style="width:100%"><p id="passErr" role="alert"></p>
 <div class="g"><button id="bLogin" class="main">Mở khoá</button><button id="bNo">Đóng</button></div></dialog>
 <div id="zoom">
@@ -105,7 +110,7 @@ function seat(t,s){
 }
 function pick(p){
   if(!admin)return say(LOCKED);
-  if(!sel){ if(!get(p))return; sel=p; say("Đang chọn "+get(p)+". Bấm vào bàn muốn chuyển tới, hoặc bấm một ghế để đổi chỗ."); return draw(false) }
+  if(!sel){ if(!get(p))return openFree(p); sel=p; say("Đang chọn "+get(p)+". Bấm vào bàn muốn chuyển tới, hoặc bấm một ghế để đổi chỗ."); return draw(false) }
   if(same(sel,p)){sel=null;say("Đã bỏ chọn.");return draw(false)}
   if(p.t<0){sel=p;return draw(false)}
   const a=get(sel), b=S.t[p.t][p.s];
@@ -165,9 +170,9 @@ $("bList").onclick=()=>{$("names").value=S.list;$("vips").value=S.vip;$("find").
 $("bClose").onclick=()=>$("dList").close();
 $("bCancel").onclick=()=>$("dSeat").close();
 $("bSave").onclick=()=>{
-  S.list=$("names").value;S.vip=$("vips").value;
+  const old=vips();S.list=$("names").value;S.vip=$("vips").value;
   const ok=new Set(vips());
-  S.t.forEach((a,i)=>{if(S.off[i])a.forEach((n,k)=>{if(n&&!ok.has(n))a[k]=null})});
+  S.t.forEach(a=>a.forEach((n,k)=>{if(n&&old.includes(n)&&!ok.has(n))a[k]=null}));
   $("dList").close();say("Đã lưu "+guests().length+" nhân viên, "+ok.size+" khách mời.");draw();
 };
 const plain=t=>t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase();
@@ -186,6 +191,27 @@ $("pickFind").oninput=()=>{
   const q=plain($("pickFind").value.trim());
   for(const l of $("picks").children)l.style.display=plain(l.children[0].value).includes(q)?"":"none";
 };
+function unseated(){
+  const used={};S.t.flat().forEach(n=>{if(n)used[n]=(used[n]||0)+1});
+  return [...guests().map(n=>[n,"Nhân viên"]),...vips().map(n=>[n,"Khách mời"])].filter(([n])=>used[n]?(used[n]--,false):true);
+}
+function openFree(p){
+  const show=()=>{
+    const q=plain($("freeFind").value.trim()), list=unseated().filter(([n])=>plain(n).includes(q));
+    $("free").replaceChildren(...list.map(([n,kind])=>{
+      const b=el("button","",n+" ("+kind+")");
+      b.onclick=()=>{
+        S.t[p.t][p.s]=n;const w=S.wait.indexOf(n);if(w>=0)S.wait.splice(w,1);
+        $("dFree").close();draw();say("Đã xếp "+n+" vào bàn "+num(p.t)+".");
+      };
+      return b;
+    }));
+    if(!list.length)$("free").append(el("div","",q?"Không tìm thấy.":"Mọi người đã có chỗ."));
+  };
+  $("freeQ").textContent="Chọn người ngồi vào ghế trống ở bàn "+num(p.t);
+  $("freeFind").value="";$("freeFind").oninput=show;show();$("dFree").showModal();
+}
+$("bFreeNo").onclick=()=>$("dFree").close();
 function openPick(i){
   editing=i;
   const a=S.t[i], boxes=[];
@@ -196,7 +222,7 @@ function openPick(i){
   };
   $("picks").replaceChildren(...vips().map(name=>{
     const l=el("label"), c=el("input");c.type="checkbox";c.value=name;c.checked=a.includes(name);
-    const at=S.t.findIndex((t,k)=>k!==i&&S.off[k]&&!S.del[k]&&t.includes(name));
+    const at=S.t.findIndex((t,k)=>k!==i&&t.includes(name));
     c.taken=at>=0;c.onchange=update;boxes.push(c);
     l.append(c," "+name+(c.taken?" (đã ở bàn "+num(at)+")":""));return l;
   }));
@@ -214,7 +240,8 @@ $("bSort").onclick=()=>{
   const q=guests();
   if(!q.length){say("Chưa có nhân viên. Dán danh sách trước.");return $("bList").click()}
   for(let i=q.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[q[i],q[j]]=[q[j],q[i]]}
-  S.t=S.t.map((a,i)=>S.off[i]?a:a.map(()=>S.del[i]?null:q.shift()||null));S.wait=q;sel=null;
+  const vip=new Set(vips());
+  S.t=S.t.map((a,i)=>S.off[i]?a:a.map(v=>vip.has(v)?v:S.del[i]?null:q.shift()||null));S.wait=q;sel=null;
   say(q.length?"Thiếu chỗ cho "+q.length+" người. Hãy thêm bàn hoặc ghế.":"Đã xếp xong. Bấm vào tên để đổi chỗ.");
   draw();
 };
@@ -260,8 +287,9 @@ $("bTables").onclick=()=>{
   $("tables").replaceChildren(...S.t.map((a,i)=>{
     const l=el("label"), c=el("input");c.type="checkbox";c.checked=!!S.off[i];
     c.onchange=()=>{
-      if(c.checked){S.off[i]=true;S.wait.push(...a.filter(Boolean))}else delete S.off[i];
-      a.fill(null);
+      if(c.checked)S.off[i]=true;else delete S.off[i];
+      const vip=new Set(vips());
+      a.forEach((v,k)=>{if(v&&!vip.has(v)){S.wait.push(v);a[k]=null}});
       sel=null;draw();
       say(S.wait.length?"Có "+S.wait.length+" người chưa có chỗ. Bấm Xếp lại hoặc chuyển từng người.":"Đã cập nhật danh sách bàn.");
     };

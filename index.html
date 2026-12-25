@@ -79,7 +79,7 @@ textarea{width:100%;height:280px}
 <div class="g" style="margin-top:12px"><button id="bSeat" class="main">Lưu số ghế</button><button id="bCancel">Đóng</button></div></dialog>
 <script>
 const $=id=>document.getElementById(id);
-let S={rows:2,cols:2,def:10,caps:{},t:[],wait:[],list:"",vip:"",off:{},del:{}},sel=null,editing=0,admin=false;
+let S={rows:2,cols:2,def:10,caps:{},t:[],wait:[],list:"",vip:"",off:{},del:{}},sel=null,editing=0,admin=false,pass="",ready=false,timer;
 try{Object.assign(S,JSON.parse(localStorage.getItem("xbt")||"{}"))}catch(e){}
 const count=()=>S.rows*S.cols, cap=i=>S.caps[i]||S.def;
 const num=i=>i+1-Object.keys(S.del).filter(k=>+k<i).length;
@@ -151,7 +151,10 @@ function draw(save=true){
   const w=$("wait");w.replaceChildren();
   if(S.wait.length)w.append(el("b","","Chưa có chỗ ("+S.wait.length+"):"));
   S.wait.forEach((name,s)=>{const b=el("button",same(sel,{t:-1,s})?"sel":"",name);b.onclick=()=>pick({t:-1,s});w.append(b)});
-  if(save)try{localStorage.setItem("xbt",JSON.stringify(S))}catch(e){}
+  if(save){
+    try{localStorage.setItem("xbt",JSON.stringify(S))}catch(e){}
+    if(admin&&ready){clearTimeout(timer);const body=JSON.stringify({password:pass,state:S});timer=setTimeout(()=>push(body),500)}
+  }
 }
 for(const [id,max] of [["rows",20],["cols",12],["def",20]])$(id).onchange=e=>{
   S[id]=Math.min(max,Math.max(1,parseInt(e.target.value)||1));
@@ -277,13 +280,17 @@ function lock(){
   $("bAdmin").textContent=admin?"Khoá lại":"Đăng nhập admin";
 }
 $("bAdmin").onclick=()=>{
-  if(admin){admin=false;sel=null;lock();draw(false);return say("Đã khoá phần cài đặt.")}
+  if(admin){admin=false;pass="";sel=null;lock();draw(false);return say("Đã khoá phần cài đặt.")}
   $("pass").value="";$("passErr").textContent="";$("dAdmin").showModal();
 };
 async function login(){
   const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode($("pass").value));
   if([...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")!=="edbbe629be528b778209b7bf034bcaed22b3195cf8e281ab35e79b5ae7610f9d")return $("passErr").textContent="Sai mật khẩu.";
-  admin=true;lock();draw(false);$("dAdmin").close();say("Đã mở quyền admin.");
+  pass=$("pass").value;
+  await load();
+  admin=true;lock();$("dAdmin").close();
+  say(ready?"Đã mở quyền admin.":"Đã mở quyền admin, nhưng CHƯA kết nối được máy chủ nên thay đổi chỉ lưu trên máy này.");
+  draw();
 }
 $("bLogin").onclick=login;
 $("pass").onkeydown=e=>{if(e.key==="Enter")login()};
@@ -308,4 +315,21 @@ $("zIn").onclick=()=>setZoom(zoom+10);
 $("zReset").onclick=()=>setZoom(100);
 lock();label();draw(false);
 say("Bấm Đăng nhập admin để chỉnh sửa.");
+async function push(body){
+  try{
+    const r=await fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body});
+    if(!r.ok)throw new Error((await r.json()).error);
+    say("Đã lưu lên máy chủ.");
+  }catch(e){say("CHƯA lưu được lên máy chủ: "+e.message)}
+}
+async function load(){
+  try{
+    const r=await fetch("/api/data",{cache:"no-store"});
+    if(!r.ok)throw 0;
+    const {state}=await r.json();
+    if(state)Object.assign(S,state);
+    ready=true;sel=null;fit();draw(false);
+  }catch(e){ready=false;say("Chưa kết nối được máy chủ dữ liệu.")}
+}
+load();
 </script></body></html>

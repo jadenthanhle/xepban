@@ -44,6 +44,8 @@ textarea{width:100%;height:280px}
 #zoom{position:fixed;right:16px;bottom:0;margin-bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;gap:6px;align-items:center;z-index:5}
 #zoom button{min-width:40px;height:40px;box-shadow:0 2px 8px #0005}
 #zoom [hidden]{display:none}
+#find,#pickFind{width:100%}
+#found{max-height:120px;overflow:auto;margin:6px 0}
 </style></head><body>
 <header>
 <h1>Xếp bàn tiệc</h1>
@@ -59,12 +61,12 @@ textarea{width:100%;height:280px}
 <div id="msg" role="status"></div>
 <div id="wait"></div>
 <div id="hall"><div id="stage">Sân khấu</div><div id="grid"></div></div>
-<dialog id="dList"><p>Nhân viên (xếp ngẫu nhiên), mỗi người một dòng.</p>
+<dialog id="dList"><input id="find" type="search" placeholder="Tìm nhân viên, khách mời" aria-label="Tìm nhân viên, khách mời"><div id="found"></div><p>Nhân viên (xếp ngẫu nhiên), mỗi người một dòng.</p>
 <textarea id="names" style="height:150px" placeholder="Nguyễn Văn An"></textarea>
 <p>Khách mời (tự chọn bàn), mỗi người một dòng.</p>
 <textarea id="vips" style="height:150px" placeholder="Trần Thị Bình"></textarea>
 <div class="g"><button id="bSave" class="main">Lưu danh sách</button><button id="bClose">Đóng</button></div></dialog>
-<dialog id="dPick"><p id="pickQ"></p><div id="picks"></div>
+<dialog id="dPick"><p id="pickQ"></p><input id="pickFind" type="search" placeholder="Tìm khách mời" aria-label="Tìm khách mời"><div id="picks"></div>
 <div class="g"><button id="bOk" class="main">Hoàn thành</button><button id="bCap">Đổi số ghế</button><button id="bPickNo">Đóng</button></div></dialog>
 <dialog id="dTables"><p>Tích vào bàn dành cho khách mời (không xếp ngẫu nhiên). Sau đó bấm vào bàn để chọn khách.</p><div id="tables"></div>
 <div class="g"><button id="bDone" class="main">Xong</button><button id="bRestore">Khôi phục bàn đã xoá</button></div></dialog>
@@ -156,7 +158,7 @@ for(const [id,max] of [["rows",20],["cols",12],["def",20]])$(id).onchange=e=>{
   if(id==="def")S.caps={};else S.del={};
   sel=null;fit();draw();
 };
-$("bList").onclick=()=>{$("names").value=S.list;$("vips").value=S.vip;$("dList").showModal()};
+$("bList").onclick=()=>{$("names").value=S.list;$("vips").value=S.vip;$("find").value="";find();$("dList").showModal()};
 $("bClose").onclick=()=>$("dList").close();
 $("bCancel").onclick=()=>$("dSeat").close();
 $("bSave").onclick=()=>{
@@ -164,6 +166,22 @@ $("bSave").onclick=()=>{
   const ok=new Set(vips());
   S.t.forEach((a,i)=>{if(S.off[i])a.forEach((n,k)=>{if(n&&!ok.has(n))a[k]=null})});
   $("dList").close();say("Đã lưu "+guests().length+" nhân viên, "+ok.size+" khách mời.");draw();
+};
+const plain=t=>t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase();
+function find(){
+  const q=plain($("find").value.trim());
+  const all=[["names","Nhân viên"],["vips","Khách mời"]].flatMap(([id,kind])=>parse($(id).value).map(n=>[n,kind]));
+  const hits=q?all.filter(([n])=>plain(n).includes(q)):[];
+  $("found").replaceChildren(...hits.map(([n,kind])=>{
+    const t=S.t.findIndex(a=>a.includes(n));
+    return el("div","",n+" ("+kind+"): "+(t<0?"chưa xếp bàn":"bàn "+num(t)));
+  }));
+  if(q&&!hits.length)$("found").append(el("div","","Không tìm thấy."));
+}
+$("find").oninput=find;
+$("pickFind").oninput=()=>{
+  const q=plain($("pickFind").value.trim());
+  for(const l of $("picks").children)l.style.display=plain(l.children[0].value).includes(q)?"":"none";
 };
 function openPick(i){
   editing=i;
@@ -184,7 +202,7 @@ function openPick(i){
     S.t[i]=a.map((_,k)=>q[k]||null);$("dPick").close();draw();
     say("Đã xếp "+q.length+" khách mời vào bàn "+num(i)+".");
   };
-  update();$("dPick").showModal();
+  $("pickFind").value="";update();$("dPick").showModal();
 }
 $("bPickNo").onclick=()=>$("dPick").close();
 $("bCap").onclick=()=>{$("dPick").close();$("seatQ").textContent="Số ghế của bàn "+num(editing);$("seatN").value=cap(editing);$("dSeat").showModal()};

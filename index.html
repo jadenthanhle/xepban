@@ -49,6 +49,8 @@ textarea{width:100%;height:280px}
 #freeFind{width:100%}
 #free{max-height:50vh;overflow:auto;display:grid;gap:6px;margin:10px 0}
 #free button{text-align:left}
+#bar{position:fixed;left:50%;transform:translateX(-50%);bottom:0;margin-bottom:calc(68px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;align-items:center;padding:8px 12px;width:max-content;max-width:94vw;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 16px #0006;z-index:6}
+#bar[hidden]{display:none}
 </style></head><body>
 <header>
 <h1>Xếp bàn tiệc</h1>
@@ -80,6 +82,7 @@ textarea{width:100%;height:280px}
 <div id="zoom">
 <button id="zOut" title="Thu nhỏ" aria-label="Thu nhỏ" hidden>−</button><button id="zReset" title="Về 100%" hidden>100%</button><button id="zIn" title="Phóng to" aria-label="Phóng to" hidden>+</button>
 <button id="zOpen" title="Thu phóng" aria-label="Thu phóng hội trường"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" style="display:block;margin:auto"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button></div>
+<div id="bar" hidden><b id="barName"></b><button id="bRemove" class="main">Bỏ khỏi bàn</button><button id="bUnsel">Huỷ</button></div>
 <dialog id="dSeat"><p id="seatQ"></p><input id="seatN" type="number" min="1" max="20">
 <div class="g" style="margin-top:12px"><button id="bSeat" class="main">Lưu số ghế</button><button id="bCancel">Đóng</button></div></dialog>
 <script>
@@ -106,7 +109,7 @@ const same=(a,b)=>a&&b&&a.t===b.t&&a.s===b.s;
 const get=p=>p.t<0?S.wait[p.s]:S.t[p.t][p.s];
 function seat(t,s){
   const name=S.t[t][s], b=el("button","seat"+(name?" f":"")+(same(sel,{t,s})?" sel":""),name||"Trống");
-  b.title=name||"Ghế trống";b.onclick=()=>S.off[t]?desk(t):pick({t,s});return b;
+  b.title=name||"Ghế trống";b.onclick=()=>S.off[t]&&(!name||(sel&&!same(sel,{t,s})))?desk(t):pick({t,s});return b;
 }
 function pick(p){
   if(!admin)return say(LOCKED);
@@ -138,7 +141,7 @@ function draw(save=true){
     for(let s=0;s<top;s++)r1.append(seat(i,s));
     for(let s=top;s<n-ends;s++)r2.append(seat(i,s));
     const d=el("button","desk","Bàn "+num(i));
-    d.append(el("small","",(S.off[i]?"Khách mời ":"")+a.filter(Boolean).length+"/"+n+(S.off[i]?"":" người")));
+    d.append(el("small","",a.filter(Boolean).length+"/"+n+" người"));
     d.style.width=Math.max(110,top*87-5)+"px";d.onclick=()=>desk(i);
     if(ends)mid.append(seat(i,n-2));
     mid.append(d);
@@ -153,6 +156,8 @@ function draw(save=true){
       box.append(x);
     }g.append(box);
   });
+  $("bar").hidden=!(admin&&sel&&sel.t>=0);
+  if(!$("bar").hidden)$("barName").textContent=get(sel);
   const w=$("wait");w.replaceChildren();
   if(S.wait.length)w.append(el("b","","Chưa có chỗ ("+S.wait.length+"):"));
   S.wait.forEach((name,s)=>{const b=el("button",same(sel,{t:-1,s})?"sel":"",name);b.onclick=()=>pick({t:-1,s});w.append(b)});
@@ -182,7 +187,7 @@ function find(){
   const hits=q?all.filter(([n])=>plain(n).includes(q)):[];
   $("found").replaceChildren(...hits.map(([n,kind])=>{
     const t=S.t.findIndex(a=>a.includes(n));
-    return el("div","",n+" ("+kind+"): "+(t<0?"chưa xếp bàn":"bàn "+num(t)));
+    return el("div","",n+": "+(t<0?"chưa xếp bàn":"bàn "+num(t)));
   }));
   if(q&&!hits.length)$("found").append(el("div","","Không tìm thấy."));
 }
@@ -199,7 +204,7 @@ function openFree(p){
   const show=()=>{
     const q=plain($("freeFind").value.trim()), list=unseated().filter(([n])=>plain(n).includes(q));
     $("free").replaceChildren(...list.map(([n,kind])=>{
-      const b=el("button","",n+" ("+kind+")");
+      const b=el("button","",n);
       b.onclick=()=>{
         S.t[p.t][p.s]=n;const w=S.wait.indexOf(n);if(w>=0)S.wait.splice(w,1);
         $("dFree").close();draw();say("Đã xếp "+n+" vào bàn "+num(p.t)+".");
@@ -211,6 +216,12 @@ function openFree(p){
   $("freeQ").textContent="Chọn người ngồi vào ghế trống ở bàn "+num(p.t);
   $("freeFind").value="";$("freeFind").oninput=show;show();$("dFree").showModal();
 }
+$("bRemove").onclick=()=>{
+  if(!admin||!sel||sel.t<0)return;
+  const n=get(sel);say("Đã bỏ "+n+" khỏi bàn "+num(sel.t)+".");
+  S.t[sel.t][sel.s]=null;sel=null;draw();
+};
+$("bUnsel").onclick=()=>{sel=null;say("Đã bỏ chọn.");draw(false)};
 $("bFreeNo").onclick=()=>$("dFree").close();
 function openPick(i){
   editing=i;
@@ -264,7 +275,7 @@ function makePdf(){
     }while(rest.length);
   };
   page();
-  S.t.forEach((a,i)=>{const n=a.filter(Boolean);if(!S.del[i])block("Bàn "+num(i)+" ("+(S.off[i]?"khách mời, ":"")+n.length+" người)",n)});
+  S.t.forEach((a,i)=>{const n=a.filter(Boolean);if(!S.del[i])block("Bàn "+num(i)+" ("+n.length+" người)",n)});
   if(S.wait.length)block("Chưa có chỗ",S.wait);
   const pdf=new jspdf.jsPDF({unit:"pt",format:"a4"});
   pages.forEach((p,i)=>{if(i)pdf.addPage();pdf.addImage(p.toDataURL("image/jpeg",.92),"JPEG",0,0,595.28,841.89)});
